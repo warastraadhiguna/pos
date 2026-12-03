@@ -3,13 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\BranchService;
 use App\Services\SalesReportService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class SalesReportController extends Controller
 {
-    public function __construct(private readonly SalesReportService $reports) {}
+    public function __construct(
+        private readonly SalesReportService $reports,
+        private readonly BranchService $branches,
+    ) {}
 
     /**
      * Laporan Penjualan untuk layar Laporan mobile — bungkus tipis di atas
@@ -30,6 +34,12 @@ class SalesReportController extends Controller
         $start = $validated['start'] ?? now()->startOfMonth()->toDateString();
         $end = $validated['end'] ?? now()->toDateString();
 
-        return response()->json($this->reports->salesReport($start, $end));
+        // Multi-Cabang aktif: hanya cabang perangkat ini; mati: semua.
+        $outletId = $this->branches->reportingOutletId(
+            $request->user(),
+            $request->user()->currentAccessToken()?->device_id,
+        );
+
+        return response()->json($this->reports->salesReport($start, $end, $outletId));
     }
 }

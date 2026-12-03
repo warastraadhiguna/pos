@@ -146,6 +146,21 @@ class BranchService
         return $this->headquarters();
     }
 
+    /**
+     * Cabang untuk angka-angka di aplikasi kasir (stok di tombol produk,
+     * Dashboard/Ringkasan Harian, Laporan): null = SEMUA cabang saat
+     * Multi-Cabang mati (perilaku identik sebelum Multi-Cabang ada),
+     * selain itu id cabang perangkat/user ini (resolveCurrentOutlet()).
+     */
+    public function reportingOutletId(User $user, ?string $deviceId = null): ?int
+    {
+        if (! CompanySetting::current()->multi_branch_enabled) {
+            return null;
+        }
+
+        return $this->resolveCurrentOutlet($user, $deviceId)->id;
+    }
+
     public function headquarters(): Outlet
     {
         return Outlet::where('is_headquarters', true)->firstOrFail();

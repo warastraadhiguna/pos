@@ -169,8 +169,17 @@ class ProductController extends Controller
      */
     public function stock(Request $request): AnonymousResourceCollection
     {
-        $warehouseId = (int) $request->query('warehouse_id', 1);
-        $warehouse = Warehouse::findOrFail($warehouseId);
+        // Tanpa warehouse_id (aplikasi kasir tidak pernah mengirimnya): stok
+        // gudang cabang PERANGKAT ini, sama dengan gudang yang dipotong saat
+        // sale-nya disinkronkan (Api\SaleController). Multi-Cabang mati ->
+        // selalu gudang pusat.
+        if ($request->filled('warehouse_id')) {
+            $warehouse = Warehouse::findOrFail((int) $request->query('warehouse_id'));
+        } else {
+            $deviceId = $request->user()->currentAccessToken()?->device_id;
+            $warehouse = $this->branches->resolveCurrentOutlet($request->user(), $deviceId)
+                ->warehouses()->firstOrFail();
+        }
         $asOf = SyncWatermark::now();
 
         $products = Product::with(['components.item', 'components.uom'])

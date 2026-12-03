@@ -4,15 +4,20 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Sale;
+use App\Services\BranchService;
 use App\Services\SalesReportService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
 class DashboardController extends Controller
 {
     private const TOP_PRODUCTS_LIMIT = 5;
 
-    public function __construct(private readonly SalesReportService $reports) {}
+    public function __construct(
+        private readonly SalesReportService $reports,
+        private readonly BranchService $branches,
+    ) {}
 
     /**
      * Ringkasan "hari ini" untuk layar Dashboard mobile — sengaja
@@ -32,15 +37,24 @@ class DashboardController extends Controller
      * HP) supaya payload mobile tetap ringkas dan tidak ikut berubah
      * kalau dashboard web menambah widget baru.
      */
-    public function today(): JsonResponse
+    public function today(Request $request): JsonResponse
     {
         $today = Carbon::today();
-        $report = $this->reports->salesReport($today, $today);
+        // Multi-Cabang aktif: hanya cabang perangkat ini (Ringkasan Harian
+        // untuk tutup kasir cabang). Mati: semua (perilaku lama).
+        $outletId = $this->branches->reportingOutletId(
+            $request->user(),
+            $request->user()->currentAccessToken()?->device_id,
+        );
+        $report = $this->reports->salesReport($today, $today, $outletId);
 
         // Rincian tambahan untuk "Cetak Ringkasan Harian" di aplikasi kasir.
         // Hanya penjualan 'completed' yang dihitung (sama seperti
         // SalesReportService); yang batal dilaporkan terpisah.
-        $completedToday = Sale::query()->where('status', 'completed')->whereDate('date', $today);
+        $todayInOutlet = fn () => Sale::query()
+            ->whereDate('date', $today)
+            ->when($outletId !== null, fn ($q) => $q->where('outlet_id', $outletId));
+        $completedToday = $todayInOutlet()->where('status', 'completed');
         $byPaymentMethod = (clone $completedToday)
             ->selectRaw('payment_method, COUNT(*) as count, SUM(grand_total) as total')
             ->groupBy('payment_method')
@@ -53,7 +67,7 @@ class DashboardController extends Controller
             ])
             ->values()
             ->all();
-        $voidToday = Sale::query()->where('status', 'void')->whereDate('date', $today);
+        $voidToday = $todayInOutlet()->where('status', 'void');
 
         return response()->json([
             'date' => $today->toDateString(),
