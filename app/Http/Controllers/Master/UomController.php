@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Master;
 
 use App\Http\Controllers\Controller;
 use App\Models\Uom;
+use App\Models\UomConversion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
@@ -16,6 +17,9 @@ class UomController extends Controller
     {
         return Inertia::render('Master/Uoms/Index', [
             'uoms' => Uom::orderBy('code')->get(),
+            'conversions' => UomConversion::with(['fromUom:id,code,name', 'toUom:id,code,name'])
+                ->orderBy('id')
+                ->get(),
         ]);
     }
 
