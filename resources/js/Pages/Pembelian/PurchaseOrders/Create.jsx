@@ -46,10 +46,20 @@ function computeLineTotals(line, taxRates) {
     return { lineTotal, lineTax };
 }
 
-export default function Create({ warehouses, uoms, taxRates }) {
+// Label gudang: saat Multi-Cabang aktif, tampilkan cabangnya & tandai pusat,
+// supaya admin tidak keliru menerima pembelian ke gudang cabang.
+const warehouseLabel = (warehouse, multiBranchEnabled) =>
+    multiBranchEnabled
+        ? `${warehouse.name} — ${Number(warehouse.is_headquarters) ? 'Pusat' : `Cabang ${warehouse.outlet_name}`}`
+        : warehouse.name;
+
+export default function Create({ warehouses, uoms, taxRates, multiBranchEnabled = false }) {
+    // Default SELALU gudang pusat (server mengurutkan pusat paling atas).
+    const defaultWarehouse =
+        warehouses.find((warehouse) => Number(warehouse.is_headquarters)) ?? warehouses[0];
     const { data, setData, post, processing, errors } = useForm({
         supplier_id: '',
-        warehouse_id: warehouses[0]?.id ?? '',
+        warehouse_id: defaultWarehouse?.id ?? '',
         date: new Date().toISOString().slice(0, 10),
         lines: [emptyLine()],
         notes: '',
@@ -254,10 +264,22 @@ export default function Create({ warehouses, uoms, taxRates }) {
                                                 key={warehouse.id}
                                                 value={warehouse.id}
                                             >
-                                                {warehouse.name}
+                                                {warehouseLabel(warehouse, multiBranchEnabled)}
                                             </option>
                                         ))}
                                     </SelectInput>
+                                    {multiBranchEnabled &&
+                                        warehouses.some(
+                                            (warehouse) =>
+                                                String(warehouse.id) === String(data.warehouse_id) &&
+                                                !Number(warehouse.is_headquarters),
+                                        ) && (
+                                            <p className="mt-2 text-sm text-amber-700">
+                                                Stok akan masuk ke gudang cabang dan tidak bisa
+                                                didistribusikan ke cabang lain. Untuk pembelian
+                                                terpusat, pilih gudang Pusat.
+                                            </p>
+                                        )}
                                     <InputError
                                         className="mt-2"
                                         message={errors.warehouse_id}

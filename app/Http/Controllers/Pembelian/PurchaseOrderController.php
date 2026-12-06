@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Pembelian;
 
 use App\Http\Controllers\Controller;
 use App\Exceptions\VoidConfirmationRequiredException;
+use App\Models\CompanySetting;
 use App\Models\GoodsReceipt;
 use App\Models\Outlet;
 use App\Models\PurchaseOrder;
@@ -86,7 +87,23 @@ class PurchaseOrderController extends Controller
     public function create(): Response
     {
         return Inertia::render('Pembelian/PurchaseOrders/Create', [
-            'warehouses' => Warehouse::orderBy('name')->get(),
+            // Gudang PUSAT selalu pertama (dan jadi pilihan default di form)
+            // -- pembelian terpusat, lalu Distribusi Stok ke cabang (yang
+            // hanya boleh dari gudang pusat, lihat DistributionService).
+            // Dulu urut abjad: gudang cabang bisa tak sengaja jadi default.
+            'warehouses' => Warehouse::query()
+                ->join('outlets', 'outlets.id', '=', 'warehouses.outlet_id')
+                ->orderByDesc('outlets.is_headquarters')
+                ->orderBy('outlets.name')
+                ->orderBy('warehouses.name')
+                ->get([
+                    'warehouses.id',
+                    'warehouses.name',
+                    'warehouses.outlet_id',
+                    'outlets.name as outlet_name',
+                    'outlets.is_headquarters',
+                ]),
+            'multiBranchEnabled' => (bool) CompanySetting::current()->multi_branch_enabled,
             // Supplier & item TIDAK dimuat penuh di sini — keduanya dipilih
             // lewat SupplierCombobox/ItemCombobox (search-as-you-type via
             // master.suppliers.search / master.items.search), bukan dropdown
