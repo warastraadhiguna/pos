@@ -186,6 +186,7 @@ Route::middleware(['auth', 'verified', 'permission:master-data.manage'])->prefix
     Route::post('items/quick-create', [ItemController::class, 'quickCreate'])->name('items.quick-create');
     Route::get('items/search', [ItemController::class, 'search'])->name('items.search');
     Route::resource('items', ItemController::class)->except(['show']);
+    Route::post('products/{product}/duplicate', [ProductController::class, 'duplicate'])->name('products.duplicate');
     Route::resource('products', ProductController::class)->except(['show']);
     Route::resource('product-categories', ProductCategoryController::class)->except(['show']);
     Route::resource('item-categories', ItemCategoryController::class)->except(['show']);

@@ -15,6 +15,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -128,6 +129,76 @@ class ProductController extends Controller
     public function destroy(Product $product): RedirectResponse
     {
         return $this->deleteOrFail($product, 'master.products.index', 'Produk');
+    }
+
+    /**
+     * Salin produk jadi produk baru "<nama> - Copy": harga, pajak,
+     * kategori, status, komponen BOM, variasi + BOM variasinya, dan gambar.
+     * Komponen tetap menunjuk ITEM yang sama (item tidak ikut digandakan).
+     * Barcode TIDAK disalin (harus unik). Setelahnya langsung ke form edit
+     * produk baru supaya bisa disesuaikan.
+     */
+    public function duplicate(Product $product): RedirectResponse
+    {
+        $product->load(['components', 'variations.components']);
+
+        $copy = DB::transaction(function () use ($product) {
+            $copy = Product::create([
+                'name' => "{$product->name} - Copy",
+                'barcode' => null,
+                'sell_price' => $product->sell_price,
+                'tax_rate_id' => $product->tax_rate_id,
+                'product_category_id' => $product->product_category_id,
+                'is_active' => $product->is_active,
+            ]);
+
+            foreach ($product->components as $component) {
+                $copy->components()->create($component->only(['item_id', 'qty', 'uom_id']));
+            }
+
+            foreach ($product->variations as $variation) {
+                $newVariation = $copy->variations()->create($variation->only(['name', 'additional_price', 'is_active']));
+                foreach ($variation->components as $component) {
+                    $newVariation->components()->create($component->only(['item_id', 'qty', 'uom_id']));
+                }
+            }
+
+            return $copy;
+        });
+
+        $this->copyImage($product, $copy);
+
+        return Redirect::route('master.products.edit', $copy)
+            ->with('success', "Produk berhasil diduplikat menjadi \"{$copy->name}\".");
+    }
+
+    /**
+     * Gambar disalin ke folder produk baru (BUKAN berbagi file yang sama):
+     * menghapus salah satu produk menghapus file gambarnya (Product::booted()),
+     * jadi kalau berbagi file, produk satunya ikut kehilangan gambar.
+     * Best-effort: file asli hilang -> produk baru tanpa gambar.
+     */
+    private function copyImage(Product $source, Product $copy): void
+    {
+        if (! $source->image_path || ! $source->image_path_web) {
+            return;
+        }
+
+        $disk = Storage::disk('public');
+        if (! $disk->exists($source->image_path) || ! $disk->exists($source->image_path_web)) {
+            return;
+        }
+
+        $thumbPath = "products/{$copy->id}/".basename($source->image_path);
+        $webPath = "products/{$copy->id}/".basename($source->image_path_web);
+        $disk->copy($source->image_path, $thumbPath);
+        $disk->copy($source->image_path_web, $webPath);
+
+        $copy->forceFill([
+            'image_path' => $thumbPath,
+            'image_path_web' => $webPath,
+            'image_hash' => $source->image_hash,
+        ])->save();
     }
 
     /**

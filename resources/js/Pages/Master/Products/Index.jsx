@@ -28,6 +28,16 @@ export default function Index({ products, search }) {
         }, 300);
     };
 
+    const duplicate = (product) => {
+        if (
+            confirm(
+                `Duplikat produk "${product.name}"? Produk baru "${product.name} - Copy" akan dibuat dengan harga, resep (BOM), dan variasi yang sama.`,
+            )
+        ) {
+            router.post(route('master.products.duplicate', product.id));
+        }
+    };
+
     const destroy = (product) => {
         if (confirm(`Hapus produk "${product.name}"?`)) {
             router.delete(route('master.products.destroy', product.id));
@@ -144,6 +154,13 @@ export default function Index({ products, search }) {
                                             >
                                                 Edit
                                             </Link>
+                                            <button
+                                                type="button"
+                                                onClick={() => duplicate(product)}
+                                                className="ms-4 text-primary hover:text-primary-dark"
+                                            >
+                                                Duplicate
+                                            </button>
                                             <DangerButton
                                                 className="ms-4"
                                                 onClick={() =>
