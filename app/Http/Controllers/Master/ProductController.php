@@ -140,6 +140,35 @@ class ProductController extends Controller
      */
     public function duplicate(Product $product): RedirectResponse
     {
+        $copy = $this->duplicateProduct($product);
+
+        return Redirect::route('master.products.edit', $copy)
+            ->with('success', "Produk berhasil diduplikat menjadi \"{$copy->name}\".");
+    }
+
+    /**
+     * Bulk Duplicate -- produk yang dicentang di daftar produk, masing-masing
+     * disalin PERSIS seperti tombol Duplicate satuan (duplicateProduct()).
+     * Semua-atau-tidak: kalau satu gagal, tidak ada salinan yang tersimpan.
+     */
+    public function bulkDuplicate(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['integer', 'distinct', 'exists:products,id'],
+        ], [
+            'ids.required' => 'Pilih minimal satu produk.',
+            'ids.max' => 'Maksimal 100 produk sekali duplikat.',
+        ]);
+
+        $products = Product::whereIn('id', $validated['ids'])->orderBy('name')->get();
+        $copies = DB::transaction(fn () => $products->map(fn (Product $product) => $this->duplicateProduct($product)));
+
+        return Redirect::back()->with('success', "{$copies->count()} produk berhasil diduplikat (nama berakhiran \" - Copy\").");
+    }
+
+    private function duplicateProduct(Product $product): Product
+    {
         $product->load(['components', 'variations.components']);
 
         $copy = DB::transaction(function () use ($product) {
@@ -168,8 +197,7 @@ class ProductController extends Controller
 
         $this->copyImage($product, $copy);
 
-        return Redirect::route('master.products.edit', $copy)
-            ->with('success', "Produk berhasil diduplikat menjadi \"{$copy->name}\".");
+        return $copy;
     }
 
     /**

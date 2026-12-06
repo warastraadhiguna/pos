@@ -73,4 +73,35 @@ class ProductDuplicateTest extends TestCase
         $this->assertCount(1, $original->fresh()->components);
         $this->assertSame(2, Item::count(), 'tidak ada item baru');
     }
+
+    public function test_bulk_duplicate_copies_every_selected_product(): void
+    {
+        $this->seed(FoundationSeeder::class);
+        $role = Role::create(['name' => 'Test Role']);
+        $role->permissions()->attach(
+            Permission::firstOrCreate(['key' => 'master-data.manage'], ['label' => 'x', 'group' => 'x'])->id
+        );
+        $this->actingAs(User::factory()->create(['role_id' => $role->id]));
+
+        $pcs = Uom::where('code', 'PCS')->firstOrFail();
+        $cup = Item::create(['sku' => 'CUP', 'name' => 'Cup', 'costing_type' => 'stocked', 'base_uom_id' => $pcs->id, 'purchase_uom_id' => $pcs->id, 'standard_cost' => 800, 'inventory_account_id' => Account::where('code', '1-1200')->value('id')]);
+        $a = Product::create(['name' => 'Americano', 'sell_price' => 5000]);
+        $a->components()->create(['item_id' => $cup->id, 'qty' => 1, 'uom_id' => $pcs->id]);
+        $b = Product::create(['name' => 'Latte', 'sell_price' => 12000]);
+        $notSelected = Product::create(['name' => 'Teh', 'sell_price' => 4000]);
+
+        $this->from(route('master.products.index'))
+            ->post(route('master.products.bulk-duplicate'), ['ids' => [$a->id, $b->id]])
+            ->assertRedirect(route('master.products.index'))
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('products', ['name' => 'Americano - Copy', 'sell_price' => 5000]);
+        $this->assertDatabaseHas('products', ['name' => 'Latte - Copy', 'sell_price' => 12000]);
+        $this->assertDatabaseMissing('products', ['name' => 'Teh - Copy']);
+        $this->assertCount(1, Product::where('name', 'Americano - Copy')->firstOrFail()->components);
+        $this->assertSame(5, Product::count());
+
+        $this->post(route('master.products.bulk-duplicate'), ['ids' => []])
+            ->assertSessionHasErrors('ids');
+    }
 }

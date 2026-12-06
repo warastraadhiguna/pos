@@ -1,3 +1,4 @@
+import Checkbox from '@/Components/Checkbox';
 import DangerButton from '@/Components/DangerButton';
 import Pagination from '@/Components/Pagination';
 import PrimaryButton from '@/Components/PrimaryButton';
@@ -11,6 +12,48 @@ const formatRupiah = (value) => 'Rp' + Math.round(Number(value)).toLocaleString(
 
 export default function Index({ products, search }) {
     const [query, setQuery] = useState(search ?? '');
+    // Bulk Duplicate -- id produk yang dicentang (halaman yang sedang tampil).
+    const [selectedIds, setSelectedIds] = useState([]);
+    const [bulkProcessing, setBulkProcessing] = useState(false);
+    const pageIds = products.data.map((product) => product.id);
+    const allOnPageSelected =
+        pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
+
+    const toggleSelected = (id) => {
+        setSelectedIds((previous) =>
+            previous.includes(id)
+                ? previous.filter((selectedId) => selectedId !== id)
+                : [...previous, id],
+        );
+    };
+
+    const toggleAllOnPage = () => {
+        setSelectedIds((previous) =>
+            allOnPageSelected
+                ? previous.filter((id) => !pageIds.includes(id))
+                : [...new Set([...previous, ...pageIds])],
+        );
+    };
+
+    const bulkDuplicate = () => {
+        if (
+            !confirm(
+                `Duplikat ${selectedIds.length} produk terpilih? Setiap produk disalin menjadi "<nama> - Copy" dengan harga, resep (BOM), dan variasi yang sama.`,
+            )
+        ) {
+            return;
+        }
+        router.post(
+            route('master.products.bulk-duplicate'),
+            { ids: selectedIds },
+            {
+                preserveScroll: true,
+                onStart: () => setBulkProcessing(true),
+                onFinish: () => setBulkProcessing(false),
+                onSuccess: () => setSelectedIds([]),
+            },
+        );
+    };
     const debounceRef = useRef(null);
     useEffect(() => {
         return () => clearTimeout(debounceRef.current);
@@ -74,10 +117,39 @@ export default function Index({ products, search }) {
                         </Link>
                     </div>
 
+                    {selectedIds.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-white p-3 text-sm shadow-sm">
+                            <span className="font-medium text-gray-800">
+                                {selectedIds.length} produk dipilih
+                            </span>
+                            <PrimaryButton
+                                type="button"
+                                disabled={bulkProcessing}
+                                onClick={bulkDuplicate}
+                            >
+                                {bulkProcessing ? 'Menduplikat...' : 'Bulk Duplicate'}
+                            </PrimaryButton>
+                            <button
+                                type="button"
+                                onClick={() => setSelectedIds([])}
+                                className="text-gray-600 hover:text-gray-900"
+                            >
+                                Batal pilih
+                            </button>
+                        </div>
+                    )}
+
                     <div className="w-full overflow-x-auto overscroll-x-contain bg-white shadow-sm sm:rounded-lg">
                         <table className="min-w-full divide-y divide-gray-200">
                             <thead className="bg-gray-50">
                                 <tr>
+                                    <th className="py-3 pl-6 pr-2">
+                                        <Checkbox
+                                            aria-label="Pilih semua produk di halaman ini"
+                                            checked={allOnPageSelected}
+                                            onChange={toggleAllOnPage}
+                                        />
+                                    </th>
                                     <th className="px-6 py-3" />
                                     <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500">
                                         Nama
@@ -105,7 +177,17 @@ export default function Index({ products, search }) {
                             </thead>
                             <tbody className="divide-y divide-gray-200 bg-white">
                                 {products.data.map((product) => (
-                                    <tr key={product.id}>
+                                    <tr
+                                        key={product.id}
+                                        className={selectedIds.includes(product.id) ? 'bg-primary/5' : ''}
+                                    >
+                                        <td className="py-4 pl-6 pr-2">
+                                            <Checkbox
+                                                aria-label={`Pilih ${product.name}`}
+                                                checked={selectedIds.includes(product.id)}
+                                                onChange={() => toggleSelected(product.id)}
+                                            />
+                                        </td>
                                         <td className="whitespace-nowrap px-6 py-4">
                                             <ProductImage
                                                 src={product.image_url}
@@ -175,7 +257,7 @@ export default function Index({ products, search }) {
                                 {products.data.length === 0 && (
                                     <tr>
                                         <td
-                                            colSpan={9}
+                                            colSpan={10}
                                             className="px-6 py-4 text-center text-sm text-gray-500"
                                         >
                                             {query
