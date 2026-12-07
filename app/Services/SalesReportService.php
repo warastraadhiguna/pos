@@ -6,6 +6,7 @@ use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleLine;
+use App\Models\SalesChannel;
 use App\Models\TaxRate;
 use DateTimeInterface;
 use Illuminate\Support\Collection;
@@ -66,6 +67,41 @@ class SalesReportService
             'by_product' => $byProduct->values()->all(),
             'totals' => $totals,
         ];
+    }
+
+    /**
+     * Ringkasan per Kanal Penjualan: Toko (tanpa kanal) vs tiap kanal
+     * (mis. ShopeeFood) -- omzet sesuai nota, bagian platform, dan yang
+     * diterima toko (omzet - bagian platform). Hanya penjualan 'completed'.
+     * Kosong kalau migrasi kanal belum dijalankan.
+     *
+     * @return list<array{channel: string, transaction_count: int, gross: string, platform_fee: string, received: string}>
+     */
+    public function salesByChannel(DateTimeInterface|string $startDate, DateTimeInterface|string $endDate, ?int $outletId = null): array
+    {
+        if (! SalesChannel::schemaReady()) {
+            return [];
+        }
+
+        $names = SalesChannel::query()->pluck('name', 'id');
+
+        return Sale::query()
+            ->where('status', 'completed')
+            ->whereBetween('date', [$startDate, $endDate])
+            ->when($outletId !== null, fn ($q) => $q->where('outlet_id', $outletId))
+            ->selectRaw('sales_channel_id, COUNT(*) as transaction_count, SUM(grand_total) as gross, SUM(platform_fee_total) as platform_fee')
+            ->groupBy('sales_channel_id')
+            ->orderByRaw('sales_channel_id IS NOT NULL, sales_channel_id')
+            ->get()
+            ->map(fn ($row) => [
+                'channel' => $row->sales_channel_id === null ? 'Toko' : ($names[$row->sales_channel_id] ?? "Kanal #{$row->sales_channel_id}"),
+                'transaction_count' => (int) $row->transaction_count,
+                'gross' => (string) $row->gross,
+                'platform_fee' => (string) ($row->platform_fee ?? '0'),
+                'received' => bcsub((string) $row->gross, (string) ($row->platform_fee ?? '0'), self::SCALE),
+            ])
+            ->values()
+            ->all();
     }
 
     /**

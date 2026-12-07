@@ -8,6 +8,7 @@ use App\Exceptions\SaleAlreadyVoidedException;
 use App\Http\Controllers\Controller;
 use App\Models\Outlet;
 use App\Models\Sale;
+use App\Models\SalesChannel;
 use App\Models\User;
 use App\Services\BranchService;
 use App\Services\SaleService;
@@ -45,6 +46,7 @@ class SaleHistoryController extends Controller
             'cashier_id' => ['nullable', 'integer'],
             'payment_method' => ['nullable', 'string', Rule::in(PaymentMethod::acceptedCodes(activeOnly: false))],
             'outlet_id' => ['nullable', 'integer'],
+            'sales_channel' => ['nullable', 'string', 'max:20'],
         ]);
 
         // Riwayat penjualan dicek jauh lebih sering & bervolume lebih
@@ -57,8 +59,13 @@ class SaleHistoryController extends Controller
         $cashierId = $filters['cashier_id'] ?? null;
         $paymentMethod = $filters['payment_method'] ?? null;
         $outletId = $filters['outlet_id'] ?? null;
+        // Kanal Penjualan -- '' semua, 'toko' penjualan biasa, atau id kanal.
+        $channelsReady = SalesChannel::schemaReady();
+        $salesChannel = $channelsReady ? ($filters['sales_channel'] ?? '') : '';
 
         $query = Sale::query()
+            ->when($salesChannel === 'toko', fn ($q) => $q->whereNull('sales_channel_id'))
+            ->when($salesChannel !== '' && $salesChannel !== 'toko', fn ($q) => $q->where('sales_channel_id', (int) $salesChannel))
             ->when($outletId, fn ($q) => $q->where('outlet_id', $outletId))
             ->whereDate('date', '>=', $dateFrom)
             ->whereDate('date', '<=', $dateTo)
@@ -72,13 +79,19 @@ class SaleHistoryController extends Controller
                         $sq->orWhere('id', 'like', "%{$saleId}%");
                     }
                     $sq->orWhereHas('lines.product', fn ($pq) => $pq->where('name', 'like', "%{$search}%"));
+                    if (SalesChannel::schemaReady()) {
+                        $sq->orWhere('channel_order_ref', 'like', "%{$search}%");
+                    }
                 });
             });
 
         $sales = $query
             ->orderByDesc('id')
-            ->get(['id', 'date', 'occurred_at', 'grand_total', 'payment_method', 'status', 'created_by_user_id'])
-            ->load('createdByUser:id,name');
+            ->get(array_merge(
+                ['id', 'date', 'occurred_at', 'grand_total', 'payment_method', 'status', 'created_by_user_id'],
+                $channelsReady ? ['sales_channel_id', 'channel_order_ref', 'platform_fee_total'] : [],
+            ))
+            ->load($channelsReady ? ['createdByUser:id,name', 'salesChannel:id,name'] : ['createdByUser:id,name']);
 
         // bcmath, bukan Collection::sum() -- sum() menjumlahkan lewat
         // operator native (implicit float coercion pada string desimal),
@@ -114,7 +127,9 @@ class SaleHistoryController extends Controller
                 'cashier_id' => $cashierId,
                 'payment_method' => $paymentMethod,
                 'outlet_id' => $outletId,
+                'sales_channel' => $salesChannel,
             ],
+            'salesChannels' => $channelsReady ? SalesChannel::query()->ordered()->get(['id', 'name']) : [],
             // Multi-Cabang: dropdown Cabang (OutletFilter.jsx) hanya tampil
             // kalau saklarnya aktif.
             'outlets' => Outlet::where('is_active', true)->orderBy('name')->get(['id', 'name']),
@@ -125,6 +140,7 @@ class SaleHistoryController extends Controller
                 'count' => $completed->count(),
                 'total' => $total,
                 'by_method' => $byMethod,
+                'platform_fee' => $completed->reduce(fn (string $carry, Sale $sale) => bcadd($carry, (string) ($sale->platform_fee_total ?? '0'), 4), '0'),
             ],
         ]);
     }
@@ -132,7 +148,7 @@ class SaleHistoryController extends Controller
     public function show(Request $request, Sale $sale): Response
     {
         return Inertia::render('Penjualan/Show', [
-            'sale' => $sale->load(['lines.product', 'lines.variations']),
+            'sale' => $sale->load(SalesChannel::schemaReady() ? ['lines.product', 'lines.variations', 'salesChannel:id,name'] : ['lines.product', 'lines.variations']),
             'canVoid' => $request->user()->hasPermission('penjualan.void'),
         ]);
     }
@@ -189,7 +205,7 @@ class SaleHistoryController extends Controller
         $identity = $this->branches->resolveReceiptIdentity($sale->outlet);
 
         return Inertia::render('Penjualan/Receipt', [
-            'sale' => $sale->load(['lines.product', 'lines.variations', 'createdByUser']),
+            'sale' => $sale->load(SalesChannel::schemaReady() ? ['lines.product', 'lines.variations', 'createdByUser', 'salesChannel:id,name'] : ['lines.product', 'lines.variations', 'createdByUser']),
             'store' => [
                 'name' => $identity['name'],
                 'address' => $identity['address'],

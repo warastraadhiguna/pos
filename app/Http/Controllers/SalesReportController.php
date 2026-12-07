@@ -32,6 +32,8 @@ class SalesReportController extends Controller
             'end' => $end,
             'outletId' => $outletId,
             'report' => $this->reports->salesReport($start, $end, $outletId),
+            // Ringkasan per Kanal Penjualan (Toko vs ShopeeFood, dst).
+            'byChannel' => $this->reports->salesByChannel($start, $end, $outletId),
             'outlets' => Outlet::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'multiBranchEnabled' => CompanySetting::current()->multi_branch_enabled,
         ]);

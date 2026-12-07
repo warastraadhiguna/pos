@@ -25,6 +25,7 @@ export default function Index({
     qrisEnabled,
     qrisCashAccountCode,
     paymentMethods = [],
+    salesChannels = [],
     bankAccounts,
     memberEnabled,
     tableEnabled,
@@ -75,6 +76,9 @@ export default function Index({
     // melihat opsi ini sama sekali, checkout selalu berperilaku identik
     // sebelum fitur QRIS ada.
     const [paymentMethod, setPaymentMethodState] = useState('cash');
+    const [channelId, setChannelId] = useState('');
+    const [channelOrderRef, setChannelOrderRef] = useState('');
+    const [channelError, setChannelError] = useState(null);
     // Metode tambahan (ShopeePay, dsb) diperlakukan seperti QRIS: dibayar
     // pas, tanpa uang diterima/kembalian; akunnya ditentukan server.
     const isNonCash = paymentMethod !== 'cash';
@@ -163,9 +167,44 @@ export default function Index({
     // TERCENTANG -- satu-satunya tempat rumus ini hidup di sisi klien,
     // dipakai baik saat menambah item baru maupun mengedit variasi item
     // yang sudah ada di keranjang (lihat handleVariationConfirm).
-    const computeUnitPrice = (product, variations) =>
-        Number(product.sell_price) +
+    // Kanal Penjualan (mis. ShopeeFood): '' = Toko. Harga baris memakai
+    // harga kanal; harga toko tetap dicatat per baris (store_unit_price)
+    // sebagai dasar hitung bagian platform di server.
+    const activeChannel = salesChannels.find((channel) => String(channel.id) === String(channelId));
+    const channelPriceOf = (channel, product) =>
+        channel ? channel.prices[product.id] ?? null : product.sell_price;
+    const variationsTotal = (variations) =>
         variations.reduce((sum, v) => sum + Number(v.additional_price), 0);
+    const computeStoreUnitPrice = (product, variations) =>
+        Number(product.sell_price) + variationsTotal(variations);
+    const computeUnitPrice = (product, variations, channel = activeChannel) =>
+        Number(channelPriceOf(channel, product) ?? product.sell_price) + variationsTotal(variations);
+
+    // Ganti kanal: semua isi keranjang harus punya harga di kanal tujuan;
+    // harga keranjang diperbarui, metode bayar ikut kanal (Toko -> Tunai).
+    const switchChannel = (nextId) => {
+        const next = salesChannels.find((channel) => String(channel.id) === String(nextId)) ?? null;
+        if (next) {
+            const missing = cart.filter((line) => next.prices[line.product_id] === undefined);
+            if (missing.length > 0) {
+                setChannelError(
+                    `Produk berikut belum punya harga ${next.name}: ${missing.map((line) => line.name).join(', ')}.`,
+                );
+                return;
+            }
+        }
+        setChannelError(null);
+        setChannelId(next ? String(next.id) : '');
+        setCart((prev) =>
+            prev.map((line) => {
+                const product = products.find((p) => p.id === line.product_id);
+                return product
+                    ? { ...line, unit_price: computeUnitPrice(product, line.variations ?? [], next) }
+                    : line;
+            }),
+        );
+        setPaymentMethodState(next ? next.payment_method_code : 'cash');
+    };
 
     // Kunci identitas baris keranjang = produk + kombinasi variasi
     // terpilih (terurut, supaya "Besar+Panas" dan "Panas+Besar" dianggap
@@ -198,6 +237,7 @@ export default function Index({
                     name: product.name,
                     qty: 1,
                     unit_price: computeUnitPrice(product, variations),
+                    store_unit_price: computeStoreUnitPrice(product, variations),
                     tax_rate: product.tax_rate
                         ? Number(product.tax_rate.rate)
                         : 0,
@@ -215,6 +255,7 @@ export default function Index({
     // scanBarcode() -- keduanya lewat jalur yang sama, konsisten terlepas
     // dari cara produk ditemukan.
     const addToCart = (product) => {
+        if (activeChannel && channelPriceOf(activeChannel, product) === null) return;
         const activeVariations = (product.variations ?? []).filter(
             (v) => v.is_active,
         );
@@ -267,6 +308,7 @@ export default function Index({
                             product,
                             selectedVariations,
                         ),
+                        store_unit_price: computeStoreUnitPrice(product, selectedVariations),
                     };
                 }),
             );
@@ -340,7 +382,9 @@ export default function Index({
     // QRIS: valid begitu keranjang tidak kosong (tidak ada uang untuk
     // dicocokkan). Tunai: tetap seperti sebelumnya.
     const isPaymentValid =
-        isNonCash
+        activeChannel
+            ? cart.length > 0 && channelOrderRef.trim() !== ''
+            : isNonCash
             ? cart.length > 0
             : cashReceived !== null && cashReceived >= Math.round(totals.grandTotal);
 
@@ -365,10 +409,13 @@ export default function Index({
                     noteEnabled && transactionNote.trim() !== ''
                         ? transactionNote.trim()
                         : null,
+                sales_channel_id: activeChannel ? activeChannel.id : null,
+                channel_order_ref: activeChannel ? channelOrderRef.trim() : null,
                 lines: cart.map((line) => ({
                     product_id: line.product_id,
                     qty: line.qty,
                     unit_price: line.unit_price,
+                    store_unit_price: activeChannel ? line.store_unit_price : null,
                     note:
                         noteEnabled && line.note?.trim()
                             ? line.note.trim()
@@ -401,6 +448,8 @@ export default function Index({
                     // (mencegah transaksi tunai berikutnya diam-diam tercatat
                     // QRIS cuma karena lupa mengganti balik).
                     setPaymentMethod('cash');
+                    setChannelId('');
+                    setChannelOrderRef('');
                 },
                 onFinish: () => setProcessing(false),
             },
@@ -475,7 +524,13 @@ export default function Index({
                                             key={product.id}
                                             type="button"
                                             onClick={() => addToCart(product)}
-                                            className="rounded-lg border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:border-accent hover:shadow"
+                                            disabled={activeChannel && channelPriceOf(activeChannel, product) === null}
+                                            title={
+                                                activeChannel && channelPriceOf(activeChannel, product) === null
+                                                    ? `Belum ada harga ${activeChannel.name}`
+                                                    : undefined
+                                            }
+                                            className="rounded-lg border border-gray-200 bg-white p-4 text-left shadow-sm transition hover:border-accent hover:shadow disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-gray-200 disabled:hover:shadow-sm"
                                         >
                                             {showProductImage && (
                                                 <ProductImage
@@ -489,7 +544,9 @@ export default function Index({
                                             </div>
                                             <div className="flex items-center justify-between gap-2">
                                                 <span className="text-sm text-gray-500">
-                                                    {formatRupiah(product.sell_price)}
+                                                    {channelPriceOf(activeChannel, product) === null
+                                                        ? 'Tidak dijual'
+                                                        : formatRupiah(channelPriceOf(activeChannel, product))}
                                                 </span>
                                                 {stockQty !== undefined && stockQty !== null && (
                                                     <span
@@ -517,6 +574,28 @@ export default function Index({
                     </div>
 
                     <div className="h-fit rounded-lg border border-gray-200 bg-white p-4 shadow-sm">
+                        {salesChannels.length > 0 && (
+                            <div className="mb-3 space-y-2">
+                                <div className="flex flex-wrap gap-2">
+                                    {[{ id: '', name: 'Toko' }, ...salesChannels].map((channel) => (
+                                        <button
+                                            key={channel.id || 'toko'}
+                                            type="button"
+                                            onClick={() => switchChannel(channel.id)}
+                                            className={
+                                                'flex-1 rounded-md border px-3 py-2 text-sm font-medium ' +
+                                                (String(channelId) === String(channel.id)
+                                                    ? 'border-primary bg-primary/10 text-primary'
+                                                    : 'border-gray-300 bg-white text-gray-700 hover:border-accent')
+                                            }
+                                        >
+                                            {channel.name}
+                                        </button>
+                                    ))}
+                                </div>
+                                {channelError && <p className="text-xs text-red-600">{channelError}</p>}
+                            </div>
+                        )}
                         <h3 className="mb-3 font-semibold text-gray-900">
                             Keranjang
                         </h3>
@@ -780,7 +859,20 @@ export default function Index({
                             </div>
                         </div>
 
-                        {(qrisEnabled || paymentMethods.length > 0) && (
+                        {activeChannel && (
+                            <div className="mt-4">
+                                <InputLabel htmlFor="channel_order_ref" value={`No. Order ${activeChannel.name} (wajib)`} />
+                                <input
+                                    id="channel_order_ref"
+                                    type="text"
+                                    value={channelOrderRef}
+                                    onChange={(e) => setChannelOrderRef(e.target.value)}
+                                    className="mt-1 block w-full rounded-md border-gray-300 text-sm shadow-sm focus:border-primary focus:ring-primary"
+                                />
+                            </div>
+                        )}
+
+                        {!activeChannel && (qrisEnabled || paymentMethods.length > 0) && (
                             <div className="mt-4 flex flex-wrap gap-2">
                                 <button
                                     type="button"

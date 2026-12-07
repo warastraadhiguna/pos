@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Master;
 
 use App\Http\Controllers\Controller;
 use App\Models\CompanySetting;
+use App\Models\Outlet;
 use App\Models\PaymentMethod;
 use App\Models\Sale;
 use App\Services\CashAccountService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redirect;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -40,10 +42,7 @@ class PaymentMethodController extends Controller
 
     public function create(): Response
     {
-        return Inertia::render('Master/PaymentMethods/Form', [
-            'paymentMethod' => null,
-            'bankAccounts' => $this->bankAccountOptions(),
-        ]);
+        return Inertia::render('Master/PaymentMethods/Form', $this->formProps(null));
     }
 
     public function store(Request $request): RedirectResponse
@@ -51,25 +50,61 @@ class PaymentMethodController extends Controller
         $data = $this->validated($request);
         $data['code'] = $this->uniqueCode($data['name']);
 
-        PaymentMethod::create($data);
+        DB::transaction(function () use ($data) {
+            $method = PaymentMethod::create($data);
+            $this->syncOutletAccounts($method, $data['outlet_accounts'] ?? []);
+        });
 
         return Redirect::route('master.payment-methods.index')->with('success', 'Metode pembayaran berhasil ditambahkan.');
     }
 
     public function edit(PaymentMethod $paymentMethod): Response
     {
-        return Inertia::render('Master/PaymentMethods/Form', [
-            'paymentMethod' => $paymentMethod,
-            'bankAccounts' => $this->bankAccountOptions(),
-        ]);
+        return Inertia::render('Master/PaymentMethods/Form', $this->formProps($paymentMethod));
     }
 
     public function update(Request $request, PaymentMethod $paymentMethod): RedirectResponse
     {
         // `code` TIDAK pernah berubah -- sudah tersimpan di transaksi lama.
-        $paymentMethod->update($this->validated($request));
+        $data = $this->validated($request);
+
+        DB::transaction(function () use ($paymentMethod, $data) {
+            $paymentMethod->update($data);
+            $this->syncOutletAccounts($paymentMethod, $data['outlet_accounts'] ?? []);
+        });
 
         return Redirect::route('master.payment-methods.index')->with('success', 'Metode pembayaran berhasil diperbarui.');
+    }
+
+    /**
+     * Akun penampung khusus per cabang {outlet_id: kode akun|null}; null /
+     * kosong = cabang itu memakai akun default.
+     *
+     * @param  array<int|string, string|null>  $outletAccounts
+     */
+    private function syncOutletAccounts(PaymentMethod $method, array $outletAccounts): void
+    {
+        foreach ($outletAccounts as $outletId => $code) {
+            if ($code === null || $code === '') {
+                $method->outletAccounts()->where('outlet_id', (int) $outletId)->delete();
+
+                continue;
+            }
+            $method->outletAccounts()->updateOrCreate(['outlet_id' => (int) $outletId], ['cash_account_code' => $code]);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formProps(?PaymentMethod $method): array
+    {
+        return [
+            'paymentMethod' => $method,
+            'bankAccounts' => $this->bankAccountOptions(),
+            'outlets' => Outlet::where('is_active', true)->orderByDesc('is_headquarters')->orderBy('name')->get(['id', 'name']),
+            'outletAccounts' => $method?->outletAccounts()->pluck('cash_account_code', 'outlet_id') ?? (object) [],
+        ];
     }
 
     public function destroy(PaymentMethod $paymentMethod): RedirectResponse
@@ -112,6 +147,27 @@ class PaymentMethodController extends Controller
             ],
             'is_active' => ['boolean'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:999'],
+            'outlet_accounts' => ['array'],
+            'outlet_accounts.*' => [
+                'nullable',
+                'string',
+                'max:20',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+                    if ($value === CashAccountService::DEFAULT_CODE) {
+                        $fail('Akun cabang tidak boleh akun Kas (laci).');
+
+                        return;
+                    }
+                    try {
+                        $this->cashAccounts->assertValidCashAccount((string) $value);
+                    } catch (InvalidArgumentException $e) {
+                        $fail($e->getMessage());
+                    }
+                },
+            ],
         ], [
             'name.required' => 'Nama metode wajib diisi.',
             'cash_account_code.required' => 'Pilih akun penampung.',

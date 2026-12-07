@@ -54,6 +54,7 @@ class ChartOfAccountsService
         '5-1000',   // HPP (SaleService)
         '5-2000',   // Selisih Persediaan (StockOpnameService)
         '5-4000',   // Beban Penyusutan (DepreciationService)
+        '5-5000',   // Biaya Platform Online (Kanal Penjualan, SaleService)
     ];
 
     /**

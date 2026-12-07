@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
 
 /**
@@ -27,6 +28,29 @@ class PaymentMethod extends Model
     public function scopeOrdered(Builder $query): Builder
     {
         return $query->orderBy('sort_order')->orderBy('name');
+    }
+
+    public function outletAccounts(): HasMany
+    {
+        return $this->hasMany(PaymentMethodOutletAccount::class);
+    }
+
+    /**
+     * Akun penampung untuk penjualan di cabang ini: akun khusus cabang kalau
+     * diatur, selain itu akun default. Pengaman: tabel override belum ada
+     * (lupa migrate) -> akun default.
+     */
+    public function accountCodeForOutlet(?int $outletId): string
+    {
+        if ($outletId === null) {
+            return $this->cash_account_code;
+        }
+
+        return rescue(
+            fn () => $this->outletAccounts()->where('outlet_id', $outletId)->value('cash_account_code'),
+            null,
+            report: false,
+        ) ?? $this->cash_account_code;
     }
 
     /**

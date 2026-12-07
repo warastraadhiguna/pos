@@ -8,6 +8,7 @@ use App\Http\Resources\ProductStockResource;
 use App\Models\CompanySetting;
 use App\Models\PaymentMethod;
 use App\Models\Product;
+use App\Models\SalesChannel;
 use App\Models\Warehouse;
 use App\Services\BranchService;
 use App\Services\InventoryService;
@@ -155,6 +156,11 @@ class ProductController extends Controller
                 // Metode pembayaran tambahan yang aktif [{code, name}] --
                 // field baru; aplikasi lama mengabaikannya (tetap Tunai/QRIS).
                 'payment_methods' => PaymentMethod::activeOptions(),
+                // Kanal Penjualan aktif di cabang perangkat ini + harga
+                // produknya {product_id: harga} -- dikirim penuh setiap
+                // sinkron (bukan incremental) supaya perubahan harga kanal
+                // selalu sampai. Aplikasi lama mengabaikannya.
+                'sales_channels' => SalesChannel::availableFor($outlet->id),
             ]]);
     }
 

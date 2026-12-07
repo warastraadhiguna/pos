@@ -32,6 +32,9 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
     'discount_amount',
     'payment_method',
     'cash_account_code',
+    'sales_channel_id',
+    'channel_order_ref',
+    'platform_fee_total',
     'status',
     'source_type',
     'source_id',
@@ -59,6 +62,7 @@ class Sale extends Model
             'change_amount' => 'decimal:4',
             'discount_value' => 'decimal:4',
             'discount_amount' => 'decimal:4',
+            'platform_fee_total' => 'decimal:4',
         ];
     }
 
@@ -85,6 +89,11 @@ class Sale extends Model
     public function table(): BelongsTo
     {
         return $this->belongsTo(DiningTable::class, 'table_id');
+    }
+
+    public function salesChannel(): BelongsTo
+    {
+        return $this->belongsTo(SalesChannel::class);
     }
 
     public function lines(): HasMany

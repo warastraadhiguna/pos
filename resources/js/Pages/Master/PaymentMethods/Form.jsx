@@ -8,7 +8,7 @@ import TextInput from '@/Components/TextInput';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm } from '@inertiajs/react';
 
-export default function Form({ paymentMethod, bankAccounts }) {
+export default function Form({ paymentMethod, bankAccounts, outlets = [], outletAccounts = {} }) {
     const editing = paymentMethod !== null;
     const title = editing ? 'Edit Metode Pembayaran' : 'Tambah Metode Pembayaran';
 
@@ -17,6 +17,10 @@ export default function Form({ paymentMethod, bankAccounts }) {
         cash_account_code: paymentMethod?.cash_account_code ?? '',
         is_active: paymentMethod?.is_active ?? true,
         sort_order: paymentMethod?.sort_order ?? 0,
+        // {outlet_id: kode akun} -- kosong = cabang itu pakai akun default.
+        outlet_accounts: Object.fromEntries(
+            outlets.map((outlet) => [outlet.id, outletAccounts[outlet.id] ?? '']),
+        ),
     });
 
     const submit = (e) => {
@@ -78,6 +82,45 @@ export default function Form({ paymentMethod, bankAccounts }) {
                                 </p>
                                 <InputError className="mt-2" message={errors.cash_account_code} />
                             </div>
+
+                            {outlets.length > 1 && (
+                                <div>
+                                    <InputLabel value="Akun Penampung per Cabang (opsional)" />
+                                    <p className="mt-1 text-sm text-gray-500">
+                                        Kalau tiap cabang punya akun merchant/saldo sendiri (mis. Saldo
+                                        ShopeePay tiap cabang), pilih di sini. Kosong = pakai akun di atas.
+                                    </p>
+                                    <div className="mt-2 space-y-2">
+                                        {outlets.map((outlet) => (
+                                            <div key={outlet.id} className="flex flex-wrap items-center gap-2">
+                                                <span className="w-40 text-sm text-gray-700">{outlet.name}</span>
+                                                <SelectInput
+                                                    aria-label={`Akun ${outlet.name}`}
+                                                    className="flex-1"
+                                                    value={data.outlet_accounts[outlet.id] ?? ''}
+                                                    onChange={(e) =>
+                                                        setData('outlet_accounts', {
+                                                            ...data.outlet_accounts,
+                                                            [outlet.id]: e.target.value,
+                                                        })
+                                                    }
+                                                >
+                                                    <option value="">Pakai akun default</option>
+                                                    {bankAccounts.map((account) => (
+                                                        <option key={account.code} value={account.code}>
+                                                            {account.code} — {account.name}
+                                                        </option>
+                                                    ))}
+                                                </SelectInput>
+                                                <InputError
+                                                    className="w-full"
+                                                    message={errors[`outlet_accounts.${outlet.id}`]}
+                                                />
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
 
                             <div>
                                 <InputLabel htmlFor="sort_order" value="Urutan Tampil" />

@@ -41,7 +41,7 @@ const statusLabel = {
     refunded: 'Refund',
 };
 
-export default function Index({ sales, filters, cashiers, summary, outlets = [] }) {
+export default function Index({ sales, filters, cashiers, summary, outlets = [], salesChannels = [] }) {
     const paymentLabel = usePaymentLabels();
     const [dateFrom, setDateFrom] = useState(filters.date_from);
     const [dateTo, setDateTo] = useState(filters.date_to);
@@ -49,6 +49,7 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
     const [cashierId, setCashierId] = useState(filters.cashier_id ?? '');
     const [paymentMethod, setPaymentMethod] = useState(filters.payment_method ?? '');
     const [outletId, setOutletId] = useState(filters.outlet_id ?? '');
+    const [salesChannel, setSalesChannel] = useState(filters.sales_channel ?? '');
 
     const applyFilters = (overrides = {}) => {
         router.get(
@@ -60,6 +61,7 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
                 cashier_id: cashierId,
                 payment_method: paymentMethod,
                 outlet_id: outletId,
+                sales_channel: salesChannel,
                 ...overrides,
             },
             { preserveState: true, replace: true },
@@ -176,6 +178,28 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
                                 ))}
                             </SelectInput>
                         </div>
+                        {salesChannels.length > 0 && (
+                            <div>
+                                <InputLabel htmlFor="sales_channel" value="Kanal" />
+                                <SelectInput
+                                    id="sales_channel"
+                                    className="mt-1 h-10"
+                                    value={salesChannel}
+                                    onChange={(e) => {
+                                        setSalesChannel(e.target.value);
+                                        applyFilters({ sales_channel: e.target.value });
+                                    }}
+                                >
+                                    <option value="">Semua Kanal</option>
+                                    <option value="toko">Toko</option>
+                                    {salesChannels.map((channel) => (
+                                        <option key={channel.id} value={channel.id}>
+                                            {channel.name}
+                                        </option>
+                                    ))}
+                                </SelectInput>
+                            </div>
+                        )}
                         <div className="flex-1 min-w-[200px]">
                             <InputLabel htmlFor="search" value="Cari (No. Transaksi / Produk)" />
                             <TextInput
@@ -218,6 +242,14 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
                             punya transaksi pada filter ini yang ditampilkan --
                             toko yang belum pernah pakai QRIS tidak melihat
                             "QRIS: Rp0" yang tidak berguna. */}
+                        {Number(summary.platform_fee ?? 0) > 0 && (
+                            <div className="text-sm text-gray-600">
+                                Bagian platform:{' '}
+                                <span className="font-semibold text-gray-900">
+                                    {formatRupiah(summary.platform_fee)}
+                                </span>
+                            </div>
+                        )}
                         {summary.by_method.map((row) => (
                             <div key={row.payment_method} className="text-sm text-gray-600">
                                 {paymentLabel[row.payment_method] ?? row.payment_method}:{' '}
@@ -268,6 +300,11 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
                                         </td>
                                         <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-600">
                                             {paymentLabel[sale.payment_method] ?? sale.payment_method}
+                                            {sale.sales_channel && (
+                                                <div className="text-xs text-gray-400">
+                                                    {sale.sales_channel.name} #{sale.channel_order_ref}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="whitespace-nowrap px-6 py-4 text-sm text-gray-600">
                                             {statusLabel[sale.status] ?? sale.status}

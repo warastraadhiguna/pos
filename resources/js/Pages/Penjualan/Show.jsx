@@ -88,6 +88,22 @@ export default function Show({ sale, canVoid }) {
                                     {paymentLabel[sale.payment_method] ?? sale.payment_method}
                                 </div>
                             </div>
+                            {sale.sales_channel && (
+                                <div>
+                                    <div className="text-gray-500">Kanal</div>
+                                    <div className="font-medium text-gray-900">
+                                        {sale.sales_channel.name} #{sale.channel_order_ref}
+                                    </div>
+                                    <div className="text-xs text-gray-500">
+                                        Bagian platform Rp
+                                        {Math.round(Number(sale.platform_fee_total)).toLocaleString('id-ID')} ·
+                                        diterima toko Rp
+                                        {Math.round(
+                                            Number(sale.grand_total) - Number(sale.platform_fee_total),
+                                        ).toLocaleString('id-ID')}
+                                    </div>
+                                </div>
+                            )}
                             <div>
                                 <div className="text-gray-500">Status</div>
                                 <div className="font-medium text-gray-900">

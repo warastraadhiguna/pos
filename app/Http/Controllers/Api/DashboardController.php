@@ -83,6 +83,8 @@ class DashboardController extends Controller
             'void_count_today' => (clone $voidToday)->count(),
             'void_total_today' => (string) ((clone $voidToday)->sum('grand_total') ?: '0'),
             'products_today' => $report['by_product'],
+            // Total bagian platform (Kanal Penjualan, mis. ShopeeFood) hari ini.
+            'platform_fee_today' => (string) (rescue(fn () => (clone $completedToday)->sum('platform_fee_total'), 0, report: false) ?: '0'),
         ]);
     }
 }

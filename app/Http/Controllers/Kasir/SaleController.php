@@ -9,6 +9,7 @@ use App\Models\CompanySetting;
 use App\Models\DiningTable;
 use App\Models\NoteTemplate;
 use App\Models\Product;
+use App\Models\SalesChannel;
 use App\Services\BranchService;
 use App\Services\CashAccountService;
 use App\Services\InventoryService;
@@ -18,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redirect;
 use Inertia\Inertia;
 use Inertia\Response;
+use InvalidArgumentException;
 use Throwable;
 
 class SaleController extends Controller
@@ -77,6 +79,9 @@ class SaleController extends Controller
             // Pembayaran) -- tampil sebagai tombol setelah Tunai/QRIS,
             // diperlakukan seperti QRIS (dibayar pas, akun dari master).
             'paymentMethods' => PaymentMethod::activeOptions(),
+            // Kanal Penjualan aktif di cabang kasir ini, beserta harga
+            // produknya {product_id: harga} -- lihat SalesChannel::availableFor().
+            'salesChannels' => SalesChannel::availableFor($this->branches->resolveCurrentOutlet($request->user())->id),
             'bankAccounts' => $this->cashAccounts->selectableBankAccounts(),
             'memberEnabled' => $setting->member_enabled,
             'tableEnabled' => $setting->table_enabled,
@@ -134,6 +139,11 @@ class SaleController extends Controller
             'lines.*.product_name' => ['nullable', 'string', 'max:255'],
             'lines.*.qty' => ['required', 'numeric', 'min:0.0001'],
             'lines.*.unit_price' => ['required', 'numeric', 'min:0'],
+            // Kanal Penjualan (mis. ShopeeFood) -- opsional; harga toko per
+            // baris dasar hitung bagian platform (lihat SaleService).
+            'lines.*.store_unit_price' => ['nullable', 'numeric', 'min:0'],
+            'sales_channel_id' => ['nullable', 'integer', 'exists:sales_channels,id'],
+            'channel_order_ref' => ['nullable', 'required_with:sales_channel_id', 'string', 'max:100'],
             'lines.*.note' => ['nullable', 'string', 'max:2000'],
             // Variasi Berbayar (Tahap 1, harga-saja) -- lihat docblock
             // SaleService::createSale(). unit_price di atas SUDAH termasuk
@@ -155,6 +165,13 @@ class SaleController extends Controller
         $warehouse = $outlet->warehouses()->firstOrFail();
 
         try {
+            // Kanal di Kasir web: hanya yang aktif di cabang ini, dan semua
+            // produk wajib punya harga kanal (tidak boleh terjual dengan
+            // harga toko tanpa sengaja).
+            if (! empty($validated['sales_channel_id'])) {
+                $this->assertChannelSellable((int) $validated['sales_channel_id'], $outlet->id, $validated['lines']);
+            }
+
             $sale = $this->sales->createSale([
                 'outlet_id' => $outlet->id,
                 'warehouse_id' => $warehouse->id,
@@ -173,6 +190,8 @@ class SaleController extends Controller
                 'table_id' => $validated['table_id'] ?? null,
                 'table_name' => $validated['table_name'] ?? null,
                 'note' => $validated['note'] ?? null,
+                'sales_channel_id' => $validated['sales_channel_id'] ?? null,
+                'channel_order_ref' => $validated['channel_order_ref'] ?? null,
                 'lines' => $validated['lines'],
             ]);
         } catch (Throwable $e) {
@@ -186,5 +205,28 @@ class SaleController extends Controller
         return Redirect::route('kasir.index')
             ->with('success', "Transaksi #{$sale->id} berhasil. Total: Rp{$total}.")
             ->with('sale_id', $sale->id);
+    }
+
+    /**
+     * @param  array<int, array{product_id: int}>  $lines
+     *
+     * @throws InvalidArgumentException
+     */
+    private function assertChannelSellable(int $channelId, int $outletId, array $lines): void
+    {
+        $channel = SalesChannel::with('outlets:id')->findOrFail($channelId);
+
+        if (! $channel->is_active || ! $channel->isAvailableAt($outletId)) {
+            throw new InvalidArgumentException("Kanal {$channel->name} tidak aktif di cabang ini.");
+        }
+
+        $productIds = collect($lines)->pluck('product_id')->unique();
+        $priced = $channel->prices()->whereIn('product_id', $productIds)->pluck('product_id');
+        $missing = $productIds->diff($priced);
+
+        if ($missing->isNotEmpty()) {
+            $names = Product::whereIn('id', $missing)->pluck('name')->implode(', ');
+            throw new InvalidArgumentException("Produk berikut belum punya harga {$channel->name}: {$names}.");
+        }
     }
 }

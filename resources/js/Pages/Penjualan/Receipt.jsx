@@ -124,6 +124,9 @@ export default function Receipt({ sale, store }) {
                         label="Metode"
                         value={paymentLabel[sale.payment_method] ?? sale.payment_method}
                     />
+                    {sale.sales_channel && (
+                        <Row label="Pesanan" value={`${sale.sales_channel.name} #${sale.channel_order_ref}`} />
+                    )}
                     {/* QRIS dibayar PAS lewat scan -- tidak ada konsep uang
                         diterima/kembalian sama sekali (lihat rancangan fitur
                         QRIS & SaleService::createSale()), jadi baris ini

@@ -114,6 +114,11 @@ class SaleController extends Controller
             'lines.*.product_name' => ['nullable', 'string', 'max:255'],
             'lines.*.qty' => ['required', 'numeric', 'min:0.0001'],
             'lines.*.unit_price' => ['required', 'numeric', 'min:0'],
+            // Kanal Penjualan (mis. ShopeeFood) -- opsional; harga toko per
+            // baris dasar hitung bagian platform (lihat SaleService).
+            'lines.*.store_unit_price' => ['nullable', 'numeric', 'min:0'],
+            'sales_channel_id' => ['nullable', 'integer', 'exists:sales_channels,id'],
+            'channel_order_ref' => ['nullable', 'required_with:sales_channel_id', 'string', 'max:100'],
             // Variasi Berbayar (Tahap 1, harga-saja) -- lihat docblock
             // SaleService::createSale(). unit_price di atas SUDAH termasuk
             // additional_price tiap variasi terpilih (dihitung klien);
@@ -155,6 +160,8 @@ class SaleController extends Controller
                 'draft_local_uuid' => $validated['draft_local_uuid'] ?? null,
                 'discount_type' => $validated['discount_type'] ?? null,
                 'discount_value' => $validated['discount_value'] ?? null,
+                'sales_channel_id' => $validated['sales_channel_id'] ?? null,
+                'channel_order_ref' => $validated['channel_order_ref'] ?? null,
                 'lines' => $validated['lines'],
             ]);
         } catch (CashierMismatchException $e) {

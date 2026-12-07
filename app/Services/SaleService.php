@@ -21,6 +21,7 @@ use App\Models\ProductVariation;
 use App\Models\Sale;
 use App\Models\SaleLine;
 use App\Models\SaleVoid;
+use App\Models\SalesChannel;
 use App\Models\Warehouse;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
@@ -284,6 +285,24 @@ class SaleService
             $warehouse = Warehouse::findOrFail($data['warehouse_id']);
             $paymentMethod = $data['payment_method'] ?? 'cash';
 
+            // Kanal Penjualan (mis. ShopeeFood): metode bayar SELALU milik
+            // kanal (apa pun yang dikirim caller), No. Order wajib, dan
+            // tanpa diskon nota (promo urusan platform). Kanal nonaktif
+            // tetap diterima di sini supaya transaksi offline lama tetap
+            // tersinkron (pembatasan aktif/cabang ada di Kasir web).
+            $channel = null;
+            if (! empty($data['sales_channel_id'])) {
+                $channel = SalesChannel::find($data['sales_channel_id'])
+                    ?? throw new InvalidArgumentException('Kanal penjualan tidak dikenal.');
+                $paymentMethod = $channel->payment_method_code;
+                if (trim((string) ($data['channel_order_ref'] ?? '')) === '') {
+                    throw new InvalidArgumentException("No. order {$channel->name} wajib diisi.");
+                }
+                if (bccomp($discountValue, '0', self::SCALE) > 0) {
+                    throw new InvalidArgumentException("Pesanan {$channel->name} tidak boleh diberi diskon nota.");
+                }
+            }
+
             // QRIS (Tafsir A -- pencatatan murni, lihat rancangan fitur
             // QRIS): caller yang TIDAK mengirim cash_account_code sama
             // sekali (mobile POS -- tidak punya UI pemilih akun apa pun,
@@ -313,7 +332,7 @@ class SaleService
                         'Metode QRIS memerlukan akun Bank tujuan -- atur dulu di Pengaturan.'
                     );
             } elseif ($extraMethod !== null) {
-                $cashAccountCode = $extraMethod->cash_account_code;
+                $cashAccountCode = $extraMethod->accountCodeForOutlet((int) $warehouse->outlet_id);
             } else {
                 // Multi-Cabang Lapisan 3 -- caller yang TIDAK mengirim
                 // cash_account_code sama sekali (mobile POS -- selalu,
@@ -387,6 +406,13 @@ class SaleService
                 'tax_total' => '0',
                 'grand_total' => '0',
             ]);
+            // Kolom kanal HANYA diisi untuk pesanan kanal -- penjualan biasa
+            // tidak menyentuhnya, jadi tetap jalan walau migrasi kanal belum
+            // dijalankan di server.
+            if ($channel !== null) {
+                $sale->sales_channel_id = $channel->id;
+                $sale->channel_order_ref = trim((string) $data['channel_order_ref']);
+            }
 
             try {
                 $sale->save();
@@ -419,7 +445,22 @@ class SaleService
             // recordConsignmentAccruals() di bawah untuk "nota" per-supplier.
             $consignmentHppBySupplier = [];
 
+            $platformFee = '0';
+
             foreach ($data['lines'] as $lineData) {
+                if ($channel !== null) {
+                    $lineData['store_unit_price'] = $this->resolveStoreUnitPrice($lineData, $channel);
+                    $lineFee = bcmul(
+                        (string) $lineData['qty'],
+                        bcsub((string) $lineData['unit_price'], $lineData['store_unit_price'], self::SCALE),
+                        self::SCALE,
+                    );
+                    // Harga kanal di bawah harga toko -> bagian platform 0, tidak minus.
+                    if (bccomp($lineFee, '0', self::SCALE) > 0) {
+                        $platformFee = bcadd($platformFee, $lineFee, self::SCALE);
+                    }
+                }
+
                 [$lineNet, $lineTax, $lineInclusive, $hppLineTotal, $lineConsignmentBySupplier] = $this->createSaleLine(
                     $sale, $warehouse, $lineData, $occurredAt, $ppnActive,
                 );
@@ -539,9 +580,9 @@ class SaleService
                 'discount_type' => bccomp($discountAmount, '0', self::SCALE) > 0 ? $discountType : null,
                 'discount_value' => $discountValue,
                 'discount_amount' => $discountAmount,
-            ]);
+            ] + ($channel !== null ? ['platform_fee_total' => $platformFee] : []));
 
-            $this->postSaleJournal($sale, $subtotal, $taxTotal, $grandTotal, $hppGrandTotal, $consignmentHppBySupplier, $occurredAt, $cashAccountCode);
+            $this->postSaleJournal($sale, $subtotal, $taxTotal, $grandTotal, $hppGrandTotal, $consignmentHppBySupplier, $occurredAt, $cashAccountCode, $platformFee, $channel?->fee_account_code);
             $this->recordConsignmentAccruals($sale, $consignmentHppBySupplier, $occurredAt);
 
             // Langkah 3 fitur Draft: kalau sale ini finalisasi sebuah draft
@@ -655,6 +696,32 @@ class SaleService
 
             return $locked->fresh(['lines.variations']);
         });
+    }
+
+    /**
+     * Harga toko (per unit, sudah termasuk variasi) untuk satu baris pesanan
+     * kanal -- dasar hitung bagian platform. Dari caller kalau dikirim
+     * (direkam saat transaksi, aman untuk offline); selain itu dari harga
+     * saat ini: unit_price - (harga kanal - harga toko produk). Produk tanpa
+     * harga kanal -> sama dengan unit_price (bagian platform 0).
+     */
+    private function resolveStoreUnitPrice(array $lineData, SalesChannel $channel): string
+    {
+        if (isset($lineData['store_unit_price']) && $lineData['store_unit_price'] !== '') {
+            return (string) $lineData['store_unit_price'];
+        }
+
+        $unitPrice = (string) $lineData['unit_price'];
+        $product = Product::find($lineData['product_id']);
+        $channelPrice = $product
+            ? $channel->prices()->where('product_id', $product->id)->value('price')
+            : null;
+
+        if ($channelPrice === null) {
+            return $unitPrice;
+        }
+
+        return bcsub($unitPrice, bcsub((string) $channelPrice, (string) $product->sell_price, self::SCALE), self::SCALE);
     }
 
     /**
@@ -783,7 +850,7 @@ class SaleService
             'line_total' => $lineInclusive,
             'hpp_total' => $hppLineTotal,
             'note' => trim((string) ($lineData['note'] ?? '')) !== '' ? $lineData['note'] : null,
-        ]);
+        ] + (isset($lineData['store_unit_price']) ? ['store_unit_price' => (string) $lineData['store_unit_price']] : []));
 
         foreach ($variationRows as $row) {
             $saleLine->variations()->create($row);
@@ -914,8 +981,18 @@ class SaleService
         array $consignmentHppBySupplier,
         \DateTimeInterface|string $date,
         string $cashAccountCode,
+        string $platformFee = '0',
+        ?string $feeAccountCode = null,
     ): void {
         $lines = [];
+
+        // Kanal Penjualan: bagian platform (selisih harga kanal - harga
+        // toko) dibebankan ke akun biaya platform; yang masuk ke akun
+        // penampung (mis. Saldo ShopeePay) = grand_total - bagian itu.
+        if ($feeAccountCode !== null && bccomp($platformFee, '0', self::SCALE) > 0) {
+            $lines[] = ['account' => $feeAccountCode, 'debit' => $platformFee, 'credit' => 0];
+            $grandTotal = bcsub($grandTotal, $platformFee, self::SCALE);
+        }
 
         if (bccomp($grandTotal, '0', self::SCALE) !== 0) {
             // Which Kas/Bank account receives the money -- see

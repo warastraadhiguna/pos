@@ -11,7 +11,7 @@ const formatRupiah = (value) => {
 
 const formatQty = (value) => Number(value).toLocaleString('id-ID', { maximumFractionDigits: 2 });
 
-export default function SalesReport({ start, end, outletId, report, outlets, multiBranchEnabled }) {
+export default function SalesReport({ start, end, outletId, report, outlets, multiBranchEnabled, byChannel = [] }) {
     const changeRange = (field, value) => {
         router.get(
             route('laporan.penjualan'),
@@ -103,6 +103,40 @@ export default function SalesReport({ start, end, outletId, report, outlets, mul
                             </p>
                         </div>
                     </div>
+
+                    {byChannel.some((row) => row.channel !== "Toko") && (
+                        <div className="rounded-lg bg-white p-6 shadow-sm">
+                            <h3 className="mb-1 font-semibold text-gray-900">Per Kanal Penjualan</h3>
+                            <p className="mb-3 text-sm text-gray-500">
+                                Omzet sesuai nota; bagian platform = selisih harga kanal dengan harga toko;
+                                diterima toko = omzet − bagian platform.
+                            </p>
+                            <div className="overflow-x-auto">
+                                <table className="min-w-full divide-y divide-gray-200 text-sm">
+                                    <thead className="bg-gray-50 text-xs uppercase tracking-wider text-gray-500">
+                                        <tr>
+                                            <th className="px-4 py-2 text-left font-medium">Kanal</th>
+                                            <th className="px-4 py-2 text-right font-medium">Transaksi</th>
+                                            <th className="px-4 py-2 text-right font-medium">Omzet (Nota)</th>
+                                            <th className="px-4 py-2 text-right font-medium">Bagian Platform</th>
+                                            <th className="px-4 py-2 text-right font-medium">Diterima Toko</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-200">
+                                        {byChannel.map((row) => (
+                                            <tr key={row.channel}>
+                                                <td className="px-4 py-2 font-medium text-gray-900">{row.channel}</td>
+                                                <td className="px-4 py-2 text-right text-gray-600">{row.transaction_count}</td>
+                                                <td className="px-4 py-2 text-right text-gray-600">{formatRupiah(row.gross)}</td>
+                                                <td className="px-4 py-2 text-right text-gray-600">{formatRupiah(row.platform_fee)}</td>
+                                                <td className="px-4 py-2 text-right font-semibold text-gray-900">{formatRupiah(row.received)}</td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
 
                     <div className="rounded-lg bg-white p-6 shadow-sm">
                         <h3 className="mb-3 font-semibold text-gray-900">
