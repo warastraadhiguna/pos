@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use Illuminate\Validation\Rule;
+use App\Models\PaymentMethod;
 use App\Exceptions\CashierMismatchException;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\SaleResource;
@@ -44,7 +46,7 @@ class SaleController extends Controller
             // SaleService::createSale() meresolve akun Bank tujuannya
             // sendiri dari Pengaturan (CompanySetting::qris_cash_account_code)
             // saat payment_method='qris'.
-            'payment_method' => ['nullable', 'string', 'in:cash,qris'],
+            'payment_method' => ['nullable', 'string', Rule::in(PaymentMethod::acceptedCodes(activeOnly: false))],
             // Wajib di endpoint mobile ini (checkout selalu mencatat uang
             // tunai diterima) — beda dari Kasir\SaleController (web) yang
             // tidak mengumpulkan ini sama sekali. SaleService::createSale()

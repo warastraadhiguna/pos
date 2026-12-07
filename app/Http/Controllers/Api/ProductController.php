@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\ProductResource;
 use App\Http\Resources\ProductStockResource;
 use App\Models\CompanySetting;
+use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\Warehouse;
 use App\Services\BranchService;
@@ -151,6 +152,9 @@ class ProductController extends Controller
                 'draft_enabled' => $setting->draft_enabled,
                 'qris_enabled' => $setting->qris_enabled,
                 'discount_enabled' => $setting->discount_enabled,
+                // Metode pembayaran tambahan yang aktif [{code, name}] --
+                // field baru; aplikasi lama mengabaikannya (tetap Tunai/QRIS).
+                'payment_methods' => PaymentMethod::activeOptions(),
             ]]);
     }
 

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\PaymentMethod;
 use App\Models\Sale;
 use App\Services\BranchService;
 use App\Services\SalesReportService;
@@ -55,6 +56,7 @@ class DashboardController extends Controller
             ->whereDate('date', $today)
             ->when($outletId !== null, fn ($q) => $q->where('outlet_id', $outletId));
         $completedToday = $todayInOutlet()->where('status', 'completed');
+        $labels = PaymentMethod::labels();
         $byPaymentMethod = (clone $completedToday)
             ->selectRaw('payment_method, COUNT(*) as count, SUM(grand_total) as total')
             ->groupBy('payment_method')
@@ -62,6 +64,7 @@ class DashboardController extends Controller
             ->get()
             ->map(fn ($row) => [
                 'payment_method' => (string) ($row->payment_method ?? 'cash'),
+                'name' => $labels->get((string) ($row->payment_method ?? 'cash'), (string) $row->payment_method),
                 'count' => (int) $row->count,
                 'total' => (string) $row->total,
             ])

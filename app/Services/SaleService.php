@@ -15,6 +15,7 @@ use App\Models\DiningTable;
 use App\Models\Journal;
 use App\Models\JournalLine;
 use App\Models\Member;
+use App\Models\PaymentMethod;
 use App\Models\Product;
 use App\Models\ProductVariation;
 use App\Models\Sale;
@@ -25,6 +26,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 class SaleService
 {
@@ -291,11 +293,27 @@ class SaleService
             // "Masuk Ke" yang dibatasi ke akun Bank saat QRIS dipilih)
             // tetap dipakai apa adanya -- divalidasi di bawah, sama-sama
             // ditolak kalau ternyata Kas.
+            // Metode pembayaran TAMBAHAN (Master > Metode Pembayaran, mis.
+            // ShopeePay): diperlakukan persis seperti QRIS -- dibayar pas,
+            // uangnya masuk ke akun penampung metode itu (bukan Kas). Kode
+            // tak dikenal ditolak. Metode nonaktif TETAP diterima di sini
+            // supaya transaksi offline yang dibuat sebelum dinonaktifkan
+            // tetap bisa tersinkron (pembatasan "hanya yang aktif" ada di
+            // validasi controller Kasir web).
+            $extraMethod = null;
+            if (! in_array($paymentMethod, PaymentMethod::BUILT_IN_CODES, true)) {
+                $extraMethod = PaymentMethod::where('code', $paymentMethod)->first()
+                    ?? throw new InvalidArgumentException("Metode pembayaran [{$paymentMethod}] tidak dikenal.");
+            }
+            $isNonCash = $paymentMethod !== 'cash';
+
             if ($paymentMethod === 'qris' && ! array_key_exists('cash_account_code', $data)) {
                 $cashAccountCode = CompanySetting::current()->qris_cash_account_code
                     ?? throw new InvalidQrisAccountException(
                         'Metode QRIS memerlukan akun Bank tujuan -- atur dulu di Pengaturan.'
                     );
+            } elseif ($extraMethod !== null) {
+                $cashAccountCode = $extraMethod->cash_account_code;
             } else {
                 // Multi-Cabang Lapisan 3 -- caller yang TIDAK mengirim
                 // cash_account_code sama sekali (mobile POS -- selalu,
@@ -318,6 +336,11 @@ class SaleService
             if ($paymentMethod === 'qris' && $cashAccountCode === CashAccountService::DEFAULT_CODE) {
                 throw new InvalidQrisAccountException(
                     "Metode QRIS tidak boleh masuk ke akun Kas ({$cashAccountCode}) -- pilih akun Bank tujuan."
+                );
+            }
+            if ($extraMethod !== null && $cashAccountCode === CashAccountService::DEFAULT_CODE) {
+                throw new InvalidArgumentException(
+                    "Metode {$extraMethod->name} tidak boleh masuk ke akun Kas ({$cashAccountCode}) -- ubah akun penampungnya."
                 );
             }
 
@@ -474,8 +497,8 @@ class SaleService
                 $grandTotal = bcadd($subtotal, $taxTotal, self::SCALE);
             }
 
-            if ($paymentMethod === 'qris') {
-                // QRIS dibayar PAS lewat scan -- tidak ada konsep uang
+            if ($isNonCash) {
+                // QRIS (dan metode tambahan non-tunai) dibayar PAS -- tidak ada konsep uang
                 // diterima/kembalian sama sekali (lihat rancangan fitur
                 // QRIS). Apa pun yang caller kirim di cash_received/
                 // change_amount (kalau ada) diabaikan sepenuhnya di sini,

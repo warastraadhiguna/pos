@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\CompanySetting;
+use App\Models\PaymentMethod;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -78,6 +79,10 @@ class HandleInertiaRequests extends Middleware
                     'multi_branch_enabled' => $setting->multi_branch_enabled,
                 ];
             },
+            // Label metode bayar {kode: nama} -- Tunai, QRIS, dan metode
+            // tambahan (Master > Metode Pembayaran), dipakai Riwayat
+            // Penjualan, detail, struk, dan filter.
+            'paymentMethodLabels' => fn () => $request->user() ? PaymentMethod::labels() : null,
         ];
     }
 }

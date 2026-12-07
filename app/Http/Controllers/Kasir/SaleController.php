@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Kasir;
 
+use Illuminate\Validation\Rule;
+use App\Models\PaymentMethod;
 use App\Http\Controllers\Controller;
 use App\Models\CompanySetting;
 use App\Models\DiningTable;
@@ -71,6 +73,10 @@ class SaleController extends Controller
             // PERNAH boleh mengarah ke Kas, lihat SaleService::createSale().
             'qrisEnabled' => $setting->qris_enabled,
             'qrisCashAccountCode' => $setting->qris_cash_account_code,
+            // Metode pembayaran tambahan yang aktif (Master > Metode
+            // Pembayaran) -- tampil sebagai tombol setelah Tunai/QRIS,
+            // diperlakukan seperti QRIS (dibayar pas, akun dari master).
+            'paymentMethods' => PaymentMethod::activeOptions(),
             'bankAccounts' => $this->cashAccounts->selectableBankAccounts(),
             'memberEnabled' => $setting->member_enabled,
             'tableEnabled' => $setting->table_enabled,
@@ -99,7 +105,7 @@ class SaleController extends Controller
             // dikirim apa adanya, lihat Kasir/Index.jsx) -- SaleService
             // MENGABAIKANNYA sepenuhnya untuk qris (dipaksa pas di sana),
             // jadi tidak perlu percabangan validasi di sini.
-            'payment_method' => ['nullable', 'string', 'in:cash,qris'],
+            'payment_method' => ['nullable', 'string', Rule::in(PaymentMethod::acceptedCodes())],
             // Wajib sekarang -- form kasir web selalu punya field "Uang
             // Diterima" (lihat Kasir/Index.jsx), sama seperti mobile.
             // SaleService::createSale() memvalidasi ulang (cash_received

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Kasir;
 
+use Illuminate\Validation\Rule;
+use App\Models\PaymentMethod;
 use App\Exceptions\SaleAlreadyVoidedException;
 use App\Http\Controllers\Controller;
 use App\Models\Outlet;
@@ -41,7 +43,7 @@ class SaleHistoryController extends Controller
             'date_to' => ['nullable', 'date'],
             'search' => ['nullable', 'string', 'max:255'],
             'cashier_id' => ['nullable', 'integer'],
-            'payment_method' => ['nullable', 'string', 'in:cash,qris'],
+            'payment_method' => ['nullable', 'string', Rule::in(PaymentMethod::acceptedCodes(activeOnly: false))],
             'outlet_id' => ['nullable', 'integer'],
         ]);
 

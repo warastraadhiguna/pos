@@ -31,6 +31,7 @@ use App\Http\Controllers\Master\SupplierController;
 use App\Http\Controllers\Master\TableController;
 use App\Http\Controllers\Master\UomController;
 use App\Http\Controllers\Master\UomConversionController;
+use App\Http\Controllers\Master\PaymentMethodController;
 use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\InventoryReportController;
 use App\Http\Controllers\Pembelian\GoodsReceiptController;
@@ -181,6 +182,7 @@ Route::middleware(['auth', 'verified', 'permission:branches.manage'])->prefix('m
 Route::middleware(['auth', 'verified', 'permission:master-data.manage'])->prefix('master')->name('master.')->group(function () {
     Route::resource('uoms', UomController::class)->except(['show']);
     Route::resource('uom-conversions', UomConversionController::class)->only(['store', 'update', 'destroy']);
+    Route::resource('payment-methods', PaymentMethodController::class)->except(['show']);
     Route::get('suppliers/search', [SupplierController::class, 'search'])->name('suppliers.search');
     Route::resource('suppliers', SupplierController::class)->except(['show']);
     Route::post('items/quick-create', [ItemController::class, 'quickCreate'])->name('items.quick-create');

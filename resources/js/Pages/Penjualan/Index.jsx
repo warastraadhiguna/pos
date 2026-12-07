@@ -6,6 +6,7 @@ import SelectInput from '@/Components/SelectInput';
 import TextInput from '@/Components/TextInput';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
+import { usePaymentLabels } from '@/utils/paymentMethods';
 import { useState } from 'react';
 
 const formatRupiah = (value) => 'Rp' + Math.round(Number(value)).toLocaleString('id-ID');
@@ -40,12 +41,8 @@ const statusLabel = {
     refunded: 'Refund',
 };
 
-const paymentLabel = {
-    cash: 'Tunai',
-    qris: 'QRIS',
-};
-
 export default function Index({ sales, filters, cashiers, summary, outlets = [] }) {
+    const paymentLabel = usePaymentLabels();
     const [dateFrom, setDateFrom] = useState(filters.date_from);
     const [dateTo, setDateTo] = useState(filters.date_to);
     const [search, setSearch] = useState(filters.search);
@@ -172,8 +169,11 @@ export default function Index({ sales, filters, cashiers, summary, outlets = [] 
                                 }}
                             >
                                 <option value="">Semua Metode</option>
-                                <option value="cash">Tunai</option>
-                                <option value="qris">QRIS</option>
+                                {Object.entries(paymentLabel).map(([code, name]) => (
+                                    <option key={code} value={code}>
+                                        {name}
+                                    </option>
+                                ))}
                             </SelectInput>
                         </div>
                         <div className="flex-1 min-w-[200px]">

@@ -24,6 +24,7 @@ export default function Index({
     cashAccounts,
     qrisEnabled,
     qrisCashAccountCode,
+    paymentMethods = [],
     bankAccounts,
     memberEnabled,
     tableEnabled,
@@ -74,6 +75,12 @@ export default function Index({
     // melihat opsi ini sama sekali, checkout selalu berperilaku identik
     // sebelum fitur QRIS ada.
     const [paymentMethod, setPaymentMethodState] = useState('cash');
+    // Metode tambahan (ShopeePay, dsb) diperlakukan seperti QRIS: dibayar
+    // pas, tanpa uang diterima/kembalian; akunnya ditentukan server.
+    const isNonCash = paymentMethod !== 'cash';
+    const extraMethod = paymentMethods.find((method) => method.code === paymentMethod);
+    const paymentMethodName =
+        paymentMethod === 'cash' ? 'Tunai' : paymentMethod === 'qris' ? 'QRIS' : extraMethod?.name ?? paymentMethod;
 
     // Ganti metode SEKALIGUS menyesuaikan akun tujuan -- QRIS otomatis ke
     // akun Bank default (Pengaturan) atau akun Bank pertama, Tunai kembali
@@ -320,12 +327,12 @@ export default function Index({
     // (lihat JSX), jadi cashReceived untuk QRIS SELALU grandTotal, bukan
     // dibaca dari cashReceivedInput (yang bahkan tidak ditampilkan).
     const cashReceived = useMemo(() => {
-        if (paymentMethod === 'qris') return totals.grandTotal;
+        if (isNonCash) return totals.grandTotal;
         const trimmed = cashReceivedInput.trim();
         if (trimmed === '') return null;
         const parsed = Number(trimmed);
         return Number.isFinite(parsed) ? parsed : null;
-    }, [paymentMethod, cashReceivedInput, totals.grandTotal]);
+    }, [isNonCash, cashReceivedInput, totals.grandTotal]);
 
     const changeAmount =
         cashReceived === null ? null : Math.max(0, Math.round(cashReceived - totals.grandTotal));
@@ -333,7 +340,7 @@ export default function Index({
     // QRIS: valid begitu keranjang tidak kosong (tidak ada uang untuk
     // dicocokkan). Tunai: tetap seperti sebelumnya.
     const isPaymentValid =
-        paymentMethod === 'qris'
+        isNonCash
             ? cart.length > 0
             : cashReceived !== null && cashReceived >= Math.round(totals.grandTotal);
 
@@ -773,8 +780,8 @@ export default function Index({
                             </div>
                         </div>
 
-                        {qrisEnabled && (
-                            <div className="mt-4 flex gap-2">
+                        {(qrisEnabled || paymentMethods.length > 0) && (
+                            <div className="mt-4 flex flex-wrap gap-2">
                                 <button
                                     type="button"
                                     onClick={() => setPaymentMethod('cash')}
@@ -787,18 +794,35 @@ export default function Index({
                                 >
                                     Tunai
                                 </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setPaymentMethod('qris')}
-                                    className={
-                                        'flex-1 rounded-md border px-3 py-2 text-sm font-medium ' +
-                                        (paymentMethod === 'qris'
-                                            ? 'border-primary bg-primary/10 text-primary'
-                                            : 'border-gray-300 bg-white text-gray-700 hover:border-accent')
-                                    }
-                                >
-                                    QRIS
-                                </button>
+                                {qrisEnabled && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setPaymentMethod('qris')}
+                                        className={
+                                            'flex-1 rounded-md border px-3 py-2 text-sm font-medium ' +
+                                            (paymentMethod === 'qris'
+                                                ? 'border-primary bg-primary/10 text-primary'
+                                                : 'border-gray-300 bg-white text-gray-700 hover:border-accent')
+                                        }
+                                    >
+                                        QRIS
+                                    </button>
+                                )}
+                                {paymentMethods.map((method) => (
+                                    <button
+                                        key={method.code}
+                                        type="button"
+                                        onClick={() => setPaymentMethod(method.code)}
+                                        className={
+                                            'flex-1 rounded-md border px-3 py-2 text-sm font-medium ' +
+                                            (paymentMethod === method.code
+                                                ? 'border-primary bg-primary/10 text-primary'
+                                                : 'border-gray-300 bg-white text-gray-700 hover:border-accent')
+                                        }
+                                    >
+                                        {method.name}
+                                    </button>
+                                ))}
                             </div>
                         )}
 
@@ -901,10 +925,10 @@ export default function Index({
                             </>
                         )}
 
-                        {paymentMethod === 'qris' && (
+                        {isNonCash && (
                             <p className="mt-3 text-sm text-gray-500">
-                                Pastikan pelanggan sudah scan &amp; membayar
-                                lewat QRIS sebelum menekan tombol di bawah --
+                                Pastikan pelanggan sudah membayar lewat{' '}
+                                {paymentMethodName} sebelum menekan tombol di bawah --
                                 dibayar pas, tidak ada uang diterima/kembalian.
                             </p>
                         )}
@@ -914,8 +938,8 @@ export default function Index({
                             disabled={cart.length === 0 || processing || !isPaymentValid}
                             onClick={checkout}
                         >
-                            {paymentMethod === 'qris'
-                                ? 'Konfirmasi Sudah Bayar (QRIS)'
+                            {isNonCash
+                                ? `Konfirmasi Sudah Bayar (${paymentMethodName})`
                                 : 'Bayar (Tunai)'}
                         </PrimaryButton>
 

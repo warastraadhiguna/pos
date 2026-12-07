@@ -24,6 +24,7 @@ const icons = {
     kategori:
         "M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z",
     ukuran: "M4 6h16M6 6v3m12-3v3M4 18h16M6 18v-3m12 3v-3M4 6l0 12M20 6l0 12",
+    pembayaran: "M3 7h18v10H3V7zm0 4h18M7 15h3",
     neraca: "M8 17v-5m4 5V9m4 8v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z",
     labaRugi: "M3 17l6-6 4 4 8-8M21 7v6M21 7h-6",
     ppn: "M9 7h6m-6 4h6m-6 4h4M5 3h14a1 1 0 011 1v16l-4-3-3 3-3-3-3 3-3-3-4 3V4a1 1 0 011-1z",
@@ -353,6 +354,13 @@ const navGroups = [
                 href: "master.uoms.index",
                 match: "master.uoms.*",
                 icon: icons.ukuran,
+                permission: "master-data.manage",
+            },
+            {
+                name: "Metode Pembayaran",
+                href: "master.payment-methods.index",
+                match: "master.payment-methods.*",
+                icon: icons.pembayaran,
                 permission: "master-data.manage",
             },
         ],

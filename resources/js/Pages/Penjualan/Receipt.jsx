@@ -1,5 +1,6 @@
 import { formatDecimalID } from '@/utils/decimalFormat';
 import { Head, Link } from '@inertiajs/react';
+import { usePaymentLabels } from '@/utils/paymentMethods';
 
 const formatRupiah = (value) => 'Rp' + Math.round(Number(value)).toLocaleString('id-ID');
 const formatDate = (value) => String(value).slice(0, 10);
@@ -35,8 +36,6 @@ const shortUuid = (localUuid) => (localUuid ? localUuid.split('-')[0].toUpperCas
 // diam menampilkan "Tunai (Cash)" untuk metode lain (bug yang baru
 // diperbaiki: baris ini SEBELUMNYA hardcode "Tunai (Cash)" apa pun
 // payment_method sale-nya).
-const paymentLabel = { cash: 'Tunai (Cash)', qris: 'QRIS' };
-
 function Row({ label, value, bold = false }) {
     return (
         <div className={`flex justify-between ${bold ? 'font-bold' : ''}`}>
@@ -47,6 +46,7 @@ function Row({ label, value, bold = false }) {
 }
 
 export default function Receipt({ sale, store }) {
+    const paymentLabel = usePaymentLabels({ cash: 'Tunai (Cash)' });
     const cashierName = sale.created_by_user?.name;
     const hasTax = Number(sale.tax_total) > 0;
 
@@ -128,7 +128,7 @@ export default function Receipt({ sale, store }) {
                         diterima/kembalian sama sekali (lihat rancangan fitur
                         QRIS & SaleService::createSale()), jadi baris ini
                         cuma relevan untuk Tunai. */}
-                    {sale.payment_method !== 'qris' && (
+                    {sale.payment_method === 'cash' && (
                         <>
                             <Row label="Uang Diterima" value={formatRupiah(sale.cash_received)} />
                             <Row label="Kembali" value={formatRupiah(sale.change_amount)} />

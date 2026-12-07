@@ -3,6 +3,7 @@ import PrimaryButton from '@/Components/PrimaryButton';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { formatDecimalID } from '@/utils/decimalFormat';
 import { Head, Link, router } from '@inertiajs/react';
+import { usePaymentLabels } from '@/utils/paymentMethods';
 
 const formatRupiah = (value) => 'Rp' + Math.round(Number(value)).toLocaleString('id-ID');
 const formatDate = (value) => String(value).slice(0, 10);
@@ -33,12 +34,8 @@ const statusLabel = {
     refunded: 'Refund',
 };
 
-const paymentLabel = {
-    cash: 'Tunai',
-    qris: 'QRIS',
-};
-
 export default function Show({ sale, canVoid }) {
+    const paymentLabel = usePaymentLabels();
     // Alasan dikumpulkan lewat `prompt()` (bukan modal khusus) -- pola
     // konfirmasi native yang sudah dipakai di seluruh app ini (mis.
     // `confirm()` di Master/Products/Index.jsx), bukan komponen Modal baru

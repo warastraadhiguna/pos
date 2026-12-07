@@ -6,6 +6,7 @@ import SelectInput from '@/Components/SelectInput';
 import TextInput from '@/Components/TextInput';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, router } from '@inertiajs/react';
+import { usePaymentLabels } from '@/utils/paymentMethods';
 import { useState } from 'react';
 
 const formatRupiah = (value) => 'Rp' + Math.round(Number(value)).toLocaleString('id-ID');
@@ -36,17 +37,13 @@ const statusLabel = {
     refunded: 'Refund',
 };
 
-const paymentLabel = {
-    cash: 'Tunai',
-    qris: 'QRIS',
-};
-
 const thClass = 'px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-gray-500';
 const thRightClass = 'px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-gray-500';
 const tdClass = 'whitespace-nowrap px-6 py-4 text-sm text-gray-600';
 const tdRightClass = 'whitespace-nowrap px-6 py-4 text-right text-sm text-gray-900';
 
 export default function PerProduk({ rows, recap, filters, cashiers, categories, summary, outlets = [] }) {
+    const paymentLabel = usePaymentLabels();
     const [outletId, setOutletId] = useState(filters.outlet_id ?? '');
     const [dateFrom, setDateFrom] = useState(filters.date_from);
     const [dateTo, setDateTo] = useState(filters.date_to);
@@ -182,8 +179,11 @@ export default function PerProduk({ rows, recap, filters, cashiers, categories, 
                                 }}
                             >
                                 <option value="">Semua Metode</option>
-                                <option value="cash">Tunai</option>
-                                <option value="qris">QRIS</option>
+                                {Object.entries(paymentLabel).map(([code, name]) => (
+                                    <option key={code} value={code}>
+                                        {name}
+                                    </option>
+                                ))}
                             </SelectInput>
                         </div>
                         <div>
